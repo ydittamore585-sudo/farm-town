@@ -1,21 +1,135 @@
 <!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Farm Town</title><style>body{font-family:system-ui;margin:8px;background:#1a2b1a;color:#eee}button{margin:2px;padding:8px;border-radius:8px;border:0;background:#2e4a2e;color:#fff}button.on{background:#7ab648;color:#000}canvas{background:#3a5f2a;max-width:100%;touch-action:none}#hud{font-weight:bold;margin:6px 0}footer{opacity:.8;font-size:12px;margin-top:8px}</style></head>
-<body><h2>🚜 Farm Town</h2><div id=hud></div><div id=tools></div>
+<body><h2>🚜 Farm Town</h2><div id=hud></div><div id=tools></div><div id=market style="background:#243824;padding:8px;border-radius:8px;margin:6px 0"></div>
 <canvas id=c width=960 height=720></canvas>
 <div><button id=pause>⏸ Pause</button><button id=speed>▶ Speed</button><button id=ord>🌽 Farmer's Market ordinance: OFF</button>
 Tax <input id=tax type=range min=0 max=20 value=9><span id=taxv>9%</span>
 <button id=save>💾 Save</button><button id=load>📂 Load</button><button id=new>New town</button></div>
-<p>Zone farms in big blocks (4×4+) or they won't develop. Homes/shops/factories need road + power + water. Harvest pays every September. 20 farms unlocks Farmer's Market (+50% harvest). Grain elevator needs road + power: +15 jobs, +25% harvest each. Water tower adds +300 water storage.</p>
+<p>Zone farms in big blocks (4×4+) or they won't develop. Homes/shops/factories need road + power + water. Harvest every September: corn 🌽 + soybeans 🫘 (checkerboard). Watch futures, lock a forward contract before harvest, or store in elevator and sell later (storage fee/mo). Wet grain gets moisture discount. 20 farms unlocks Farmer's Market (+50% harvest). Grain elevator needs road + power: +15 jobs, +25% harvest each. Water tower adds +300 water storage.</p>
 <footer>Build <span id=build></span> <button onclick="location.replace(location.pathname+'?fresh='+Date.now())">Refresh</button></footer>
-<script>document.getElementById('build').textContent=new URLSearchParams(location.search).get('fresh')||'20261220b'</script>
+<script>document.getElementById('build').textContent=new URLSearchParams(location.search).get('fresh')||'20261220c'</script>
 <script type=module>
-import{newGame,place,tick,stats,TOOLS,W,H,serialize,deserialize,SEASONS}from'./sim.js?v=20261220b';
+import{newGame,place,tick,stats,TOOLS,W,H,serialize,deserialize,SEASONS,GRAIN,cashPrice,signForward,sellStored}from'./sim.js?v=20261220c';
 let g=newGame(),tool='farm',paused=false,delay=1500;
 const c=document.getElementById('c'),ctx=c.getContext('2d'),T=30;
 const colors={empty:'#3a5f2a',road:'#555',farm:'#8a6d2f',res:'#4a7ab5',com:'#b54a7a',ind:'#888',power:'#d4a017',water:'#2a7ab5',elevator:'#c0c0c0',tower:'#5aa5d4'};
 const icons={res:'🏠',com:'🏪',ind:'🏭',power:'⚡',water:'💧',elevator:'🌽',tower:'🗼'};
 for(const k in TOOLS){let b=document.createElement('button');b.textContent=`${TOOLS[k].label} $${TOOLS[k].cost}`;b.onclick=()=>{tool=k;document.querySelectorAll('#tools button').forEach(x=>x.classList.remove('on'));b.classList.add('on')};if(k==='farm')b.classList.add('on');tools.append(b)}
-function draw(){for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+
+function drawMarket(){let gr=g.grain,s=stats(g);
+ market.innerHTML='📈 <b>Grain Market</b> '+gr.weather+' | 🌽 Corn futures for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText(g.cropType[i]==='soy'?'🫘':'🌽',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++gr.futures.corn.toFixed(2)+' cash for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText('🌾',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++cashPrice(g,'corn').toFixed(2)+' (basis -25¢) | 🫘 Soy futures for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText('🌾',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++gr.futures.soy.toFixed(2)+' cash for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText('🌾',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++cashPrice(g,'soy').toFixed(2)+' (basis -40¢)<br>🏚️ Stored: '+gr.stored.corn+' bu corn, '+gr.stored.soy+' bu soy ('+s.stored+'/'+s.storageCap+' bu elevator room) '+(gr.contract?'| 📝 Forward 50% locked: corn for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText('🌾',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++gr.contract.cornPrice.toFixed(2)+' soy for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
+ ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
+ ctx.fillRect(x*T,y*T,T-1,T-1);
+ if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
+ if(t==='farm'&&g.dev[i]>0){ctx.font='14px serif';ctx.fillText('🌾',x*T+7,y*T+20)}}
+ let s=stats(g);hud.textContent=`💰 $${g.money} | ${SEASONS[Math.floor((g.month-1)/3)]} Y${g.year} M${g.month} | 👥 ${s.pop} | 💼 ${s.jobs} jobs | 🌾 ${s.farms} farms | 🌽 ${s.elevators} elevators | ⚡ ${s.powerUse}/${s.powerCap} | 💧 ${s.waterUse}/${s.waterCap} | 🏭 air ${s.air} water-pol ${s.waterPol}${g.market?' | 🧺 Farmer\'s Market!':''}`}
+let down=false;
+function paint(e){let r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);place(g,tool,x,y);draw()}
+c.onpointerdown=e=>{down=true;paint(e)};c.onpointermove=e=>down&&paint(e);onpointerup=()=>down=false;
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶ Play':'⏸ Pause'};
+speed.onclick=()=>{delay=delay>500?400:1500};
+ord.onclick=()=>{g.ordinance=!g.ordinance;ord.textContent=`🌽 Farmer's Market ordinance: ${g.ordinance?'ON':'OFF'}`};
+tax.oninput=()=>{g.tax=+tax.value;taxv.textContent=tax.value+'%'};
+save.onclick=()=>localStorage.farmtown=serialize(g);
+load.onclick=()=>{if(localStorage.farmtown){g=deserialize(localStorage.farmtown);draw()}};
+document.getElementById('new').onclick=()=>{g=newGame();draw()};
+(function loop(){if(!paused){tick(g);draw()}setTimeout(loop,delay)})();draw();
+</script></body></html>
++gr.contract.soyPrice.toFixed(2):'| No forward contract')+(gr.lastHarvest?'<br>'+gr.lastHarvest:'')+(gr.lastSale?'<br>'+gr.lastSale:'')+'<br>';
+ let b1=document.createElement('button');b1.textContent='📝 Forward contract 50% at today cash';b1.onclick=()=>{signForward(g,0.5);draw()};market.append(b1);
+ let b2=document.createElement('button');b2.textContent='Sell stored corn';b2.onclick=()=>{sellStored(g,'corn');draw()};market.append(b2);
+ let b3=document.createElement('button');b3.textContent='Sell stored soy';b3.onclick=()=>{sellStored(g,'soy');draw()};market.append(b3);}
+function draw(){drawMarket();for(let y=0;y<H;y++)for(let x=0;x<W;x++){let i=y*W+x,t=g.grid[i];
  ctx.fillStyle=t==='farm'&&g.dev[i]>0?['#8a6d2f','#6a9a3a','#4a8a2a','#c9a227'][g.crop[i]]:colors[t];
  ctx.fillRect(x*T,y*T,T-1,T-1);
  if(icons[t]&&g.dev[i]>0){ctx.font='18px serif';ctx.fillText(icons[t],x*T+5,y*T+21)}
