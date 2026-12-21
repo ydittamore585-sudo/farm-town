@@ -18,3 +18,20 @@ for(let i=0;i<36;i++)tick(g3);assert.ok(g3.market,'market unlocked at 20+ farms'
 // pollution
 let g4=newGame();g4.money=9999;place(g4,'ind',1,1);assert.ok(stats(g4).air>0);
 console.log('ALL TESTS PASS',stats(g));
+// grain elevator + water tower
+let g5=newGame();g5.money=99999;
+place(g5,'power',10,10);place(g5,'road',11,10);place(g5,'elevator',12,10);
+assert.equal(stats(g5).elevators,1,'elevator active road+power');
+assert.ok(stats(g5).jobs>=15,'elevator jobs');
+let g6=newGame();g6.money=99999;place(g6,'elevator',12,10);
+assert.equal(stats(g6).elevators,0,'elevator inactive no road/power');
+let capBefore=stats(g6).waterCap;place(g6,'tower',13,10);
+assert.equal(stats(g6).waterCap,capBefore+300,'tower +300 water');
+assert.equal(stats(g6).towers,1);
+// harvest boost: same farm, with vs without elevator
+function harvestWith(elev){let g=newGame();g.money=999999;g.month=9;
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){place(g,'farm',x,y);g.dev[y*W+x]=2;g.crop[y*W+x]=3}
+ if(elev){place(g,'power',10,10);place(g,'road',11,10);place(g,'elevator',12,10)}
+ return tick(g).harvest}
+assert.ok(harvestWith(true)>harvestWith(false),'elevator boosts harvest');
+console.log('ELEVATOR/TOWER TESTS PASS');
