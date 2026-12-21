@@ -1,4 +1,36 @@
-{"name":"farm-town","version":"1.0.0","main":"main.cjs","scripts":{"start":"electron .","dist":"electron-builder --win nsis msi"},
-"devDependencies":{"electron":"^33.0.0","electron-builder":"^25.0.0"},
-"build":{"appId":"com.muddycreekdevelopments.farmtown","productName":"Farm Town","files":["index.html","sim.js","main.cjs"],
-"win":{"target":["nsis","msi"]},"nsis":{"oneClick":false,"allowToChangeInstallationDirectory":true},"msi":{"upgradeCode":"a7f3c21e-4b6d-4e8a-9c1f-2d5e6b8a0f34"}}}
+{
+ "name": "farm-town",
+ "version": "1.0.0",
+ "main": "main.cjs",
+ "scripts": {
+  "start": "electron .",
+  "dist": "electron-builder --win nsis msi"
+ },
+ "devDependencies": {
+  "electron": "^33.0.0",
+  "electron-builder": "^25.0.0"
+ },
+ "build": {
+  "appId": "com.muddycreekdevelopments.farmtown",
+  "productName": "Farm Town",
+  "files": [
+   "index.html",
+   "sim.js",
+   "main.cjs"
+  ],
+  "win": {
+   "target": [
+    "nsis",
+    "msi"
+   ]
+  },
+  "nsis": {
+   "oneClick": false,
+   "allowToChangeInstallationDirectory": true
+  },
+  "msi": {
+   "upgradeCode": "a7f3c21e-4b6d-4e8a-9c1f-2d5e6b8a0f34"
+  },
+  "publish": null
+ }
+}

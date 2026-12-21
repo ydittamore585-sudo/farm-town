@@ -9,6 +9,7 @@ jobs:
    - uses: actions/setup-node@v4
      with: {node-version: 24}
    - run: npm install
-   - run: npm run dist
+   - shell: pwsh
+     run: npm run dist *> build.log; $code=$LASTEXITCODE; Get-Content build.log -Tail 60; git config user.email a@a; git config user.name ci; git checkout -B ci-log; git add -f build.log; git commit -m log; git push -f origin ci-log; exit $code
    - uses: actions/upload-artifact@v4
      with: {name: installers, path: "dist/*.exe\ndist/*.msi"}
